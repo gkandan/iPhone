@@ -83,110 +83,116 @@ class Program
                     return;
                 }
 
-                var folders = device.GetDirectories(dcimPath);
-                foreach (var folder in folders)
+                try
                 {
-                    if (!device.DirectoryExists(folder))
+                    var folders = device.GetDirectories(dcimPath);
+                    foreach (var folder in folders)
                     {
-                        Log($"Skipping missing directory: {folder}", ConsoleColor.Yellow);
-                        continue;
-                    }
-
-                    var files = device.GetFiles(folder);
-                    foreach (var file in files)
-                    {
-                        var info = device.GetFileInfo(file);
-                        DateTime fileDate = info.CreationTime ?? DateTime.Now;
-                        string monthFolder = fileDate.Month + "_" + CultureInfo.CurrentCulture.DateTimeFormat.GetAbbreviatedMonthName(fileDate.Month);
-                        string yearFolder = fileDate.Year.ToString();
-
-                        string targetDir = Path.Combine(baseDownloadPath, yearFolder, monthFolder);
-                        string errorTargetDir = Path.Combine(targetDir, "_Error");
-                        Directory.CreateDirectory(targetDir);
-
-                        string fileName = Path.GetFileName(file);
-                        string targetFile = Path.Combine(targetDir, fileName);
-                        string errTargetFile = Path.Combine(errorTargetDir, fileName);
-
-                        try
+                        if (!device.DirectoryExists(folder))
                         {
-                            bool shouldCopy = !File.Exists(targetFile) || new FileInfo(targetFile).Length != (long)info.Length;
-
-                            if (shouldCopy)
-                            {
-                                Log($"Copying: {file} -> {targetFile}", ConsoleColor.Cyan);
-                                bool success = false;
-
-                                for (int attempt = 0; attempt < 3 && !success; attempt++)
-                                {
-                                    try
-                                    {
-                                        device.DownloadFile(file, targetFile);
-                                        success = true;
-                                    }
-                                    catch
-                                    {
-                                        Thread.Sleep(500);
-                                    }
-                                }
-
-                                if (!success)
-                                    throw new Exception("Download failed after retries.");
-
-                                if (info.CreationTime.HasValue || info.LastWriteTime.HasValue)
-                                {
-                                    DateTime minTime = info.CreationTime.HasValue && info.LastWriteTime.HasValue
-                                        ? (info.CreationTime.Value < info.LastWriteTime.Value ? info.CreationTime.Value : info.LastWriteTime.Value)
-                                        : info.CreationTime ?? info.LastWriteTime ?? DateTime.Now;
-
-                                    File.SetCreationTime(targetFile, minTime);
-                                    File.SetLastWriteTime(targetFile, minTime);
-                                }
-
-                                Log("Copied successfully.", ConsoleColor.Green);
-                                copiedCount++;
-
-                                try
-                                {
-                                    device.DeleteFile(file);
-                                    Log("Deleted from device.", ConsoleColor.DarkGray);
-                                    deletedCount++;
-                                }
-                                catch (Exception delEx)
-                                {
-                                    Log("Failed to delete from device: " + delEx.Message, ConsoleColor.Yellow);
-                                }
-                            }
-                            else
-                            {
-                                Log("Skipped existing file: " + targetFile, ConsoleColor.DarkGray);
-                                skippedCount++;
-                            }
+                            Log($"Skipping missing directory: {folder}", ConsoleColor.Yellow);
+                            continue;
                         }
-                        catch (Exception fileEx)
+
+                        var files = device.GetFiles(folder);
+                        foreach (var file in files)
                         {
-                            Log("Error processing file: " + file + " Error: " + fileEx.Message, ConsoleColor.Red);
-                            failedCount++;
+                            var info = device.GetFileInfo(file);
+                            DateTime fileDate = info.CreationTime ?? DateTime.Now;
+                            string monthFolder = fileDate.Month + "_" + CultureInfo.CurrentCulture.DateTimeFormat.GetAbbreviatedMonthName(fileDate.Month);
+                            string yearFolder = fileDate.Year.ToString();
+
+                            string targetDir = Path.Combine(baseDownloadPath, yearFolder, monthFolder);
+                            string errorTargetDir = Path.Combine(targetDir, "_Error");
+                            Directory.CreateDirectory(targetDir);
+
+                            string fileName = Path.GetFileName(file);
+                            string targetFile = Path.Combine(targetDir, fileName);
+                            string errTargetFile = Path.Combine(errorTargetDir, fileName);
 
                             try
                             {
-                                if (File.Exists(targetFile))
+                                bool shouldCopy = !File.Exists(targetFile) || new FileInfo(targetFile).Length != (long)info.Length;
+
+                                if (shouldCopy)
                                 {
-                                    Directory.CreateDirectory(errorTargetDir);
-                                    File.Move(targetFile, errTargetFile);
-                                    Log("Moved partially copied file to error folder: " + errTargetFile, ConsoleColor.Magenta);
-                                    errorMovedCount++;
+                                    Log($"Copying: {file} -> {targetFile}", ConsoleColor.Cyan);
+                                    bool success = false;
+
+                                    for (int attempt = 0; attempt < 3 && !success; attempt++)
+                                    {
+                                        try
+                                        {
+                                            device.DownloadFile(file, targetFile);
+                                            success = true;
+                                        }
+                                        catch
+                                        {
+                                            Thread.Sleep(500);
+                                        }
+                                    }
+
+                                    if (!success)
+                                        throw new Exception("Download failed after retries.");
+
+                                    if (info.CreationTime.HasValue || info.LastWriteTime.HasValue)
+                                    {
+                                        DateTime minTime = info.CreationTime.HasValue && info.LastWriteTime.HasValue
+                                            ? (info.CreationTime.Value < info.LastWriteTime.Value ? info.CreationTime.Value : info.LastWriteTime.Value)
+                                            : info.CreationTime ?? info.LastWriteTime ?? DateTime.Now;
+
+                                        File.SetCreationTime(targetFile, minTime);
+                                        File.SetLastWriteTime(targetFile, minTime);
+                                    }
+
+                                    Log("Copied successfully.", ConsoleColor.Green);
+                                    copiedCount++;
+
+                                    try
+                                    {
+                                        device.DeleteFile(file);
+                                        Log("Deleted from device.", ConsoleColor.DarkGray);
+                                        deletedCount++;
+                                    }
+                                    catch (Exception delEx)
+                                    {
+                                        Log("Failed to delete from device: " + delEx.Message, ConsoleColor.Yellow);
+                                    }
+                                }
+                                else
+                                {
+                                    Log("Skipped existing file: " + targetFile, ConsoleColor.DarkGray);
+                                    skippedCount++;
                                 }
                             }
-                            catch (Exception moveEx)
+                            catch (Exception fileEx)
                             {
-                                Log("Failed to move file to error folder: " + moveEx.Message, ConsoleColor.Red);
+                                Log("Error processing file: " + file + " Error: " + fileEx.Message, ConsoleColor.Red);
+                                failedCount++;
+
+                                try
+                                {
+                                    if (File.Exists(targetFile))
+                                    {
+                                        Directory.CreateDirectory(errorTargetDir);
+                                        File.Move(targetFile, errTargetFile);
+                                        Log("Moved partially copied file to error folder: " + errTargetFile, ConsoleColor.Magenta);
+                                        errorMovedCount++;
+                                    }
+                                }
+                                catch (Exception moveEx)
+                                {
+                                    Log("Failed to move file to error folder: " + moveEx.Message, ConsoleColor.Red);
+                                }
                             }
                         }
                     }
                 }
-
-                device.Disconnect();
+                catch (Exception dirEx)
+                {
+                    Log("Error : " + dirEx.Message, ConsoleColor.Red);
+                }
+                //device.Disconnect();
 
                 // Summary log
                 Log("========== SUMMARY ==========", ConsoleColor.White);

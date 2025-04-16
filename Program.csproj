@@ -52,8 +52,10 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="app.config" />
-    <None Include="appsettings.json" />
     <None Include="iPhoneSync.ps1" />
+    <Content Include="appsettings.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
     <None Include="MediaDevices.chm" />
     <None Include="packages.config" />
   </ItemGroup>
