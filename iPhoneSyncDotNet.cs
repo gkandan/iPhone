@@ -97,7 +97,15 @@ class Program
                         var files = device.GetFiles(folder);
                         foreach (var file in files)
                         {
-                            var info = device.GetFileInfo(file);
+                            MediaFileInfo info;
+                            try { 
+                             info = device.GetFileInfo(file);
+                            }catch(Exception ex)
+                            {
+                                Log("Error getting file info: " + ex.Message, ConsoleColor.Red);
+                                failedCount++;
+                                continue;
+                            }
                             DateTime fileDate = info.CreationTime ?? DateTime.Now;
                             string monthFolder = fileDate.Month + "_" + CultureInfo.CurrentCulture.DateTimeFormat.GetAbbreviatedMonthName(fileDate.Month);
                             string yearFolder = fileDate.Year.ToString();
@@ -205,7 +213,14 @@ class Program
 
                 File.WriteAllText(csvPath, $"Timestamp,Copied,Skipped,Failed,Deleted,MovedToError\n{timestamp},{copiedCount},{skippedCount},{failedCount},{deletedCount},{errorMovedCount}");
 
-                SendSummaryEmail(config.Email, $"iPhone Sync Report - {timestamp}",
+            }
+            catch (Exception ex)
+            {
+                Log("Unexpected error: " + ex.Message, ConsoleColor.Red);
+            }
+        }
+
+        SendSummaryEmail(config.Email, $"iPhone Sync Report - {timestamp}",
                     $"iPhone Backup Sync Summary:\n\n" +
                     $"Copied    : {copiedCount}\n" +
                     $"Skipped   : {skippedCount}\n" +
@@ -213,16 +228,11 @@ class Program
                     $"Deleted   : {deletedCount}\n" +
                     $"To _Error : {errorMovedCount}\n\n" +
                     $"Log File  : {logPath}\n" +
-                    $"CSV File  : {csvPath}");
-            }
-            catch (Exception ex)
-            {
-                Log("Unexpected error: " + ex.Message, ConsoleColor.Red);
-            }
-        }
+                    $"CSV File  : {csvPath}",
+                    logPath, csvPath);
     }
 
-    static void SendSummaryEmail(EmailConfig emailConfig, string subject, string body)
+    static void SendSummaryEmail(EmailConfig emailConfig, string subject, string body, string logPath, string csvPath)
     {
         try
         {
@@ -233,16 +243,23 @@ class Program
             };
 
             var mail = new MailMessage(emailConfig.SenderEmail, emailConfig.RecipientEmail, subject, body);
+
+            if (File.Exists(logPath))
+                mail.Attachments.Add(new Attachment(logPath));
+
+            if (File.Exists(csvPath))
+                mail.Attachments.Add(new Attachment(csvPath));
+
             smtp.Send(mail);
 
             Console.ForegroundColor = ConsoleColor.Blue;
-            Console.WriteLine("✅ Summary email sent.");
+            Console.WriteLine("\u2705 Summary email with attachments sent.");
             Console.ResetColor();
         }
         catch (Exception ex)
         {
             Console.ForegroundColor = ConsoleColor.Red;
-            Console.WriteLine("❌ Failed to send summary email: " + ex.Message);
+            Console.WriteLine("\u274c Failed to send summary email: " + ex.Message);
             Console.ResetColor();
         }
     }
