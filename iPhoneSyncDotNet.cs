@@ -2,25 +2,52 @@
 using System.IO;
 using System.Linq;
 using System.Globalization;
+using System.Net;
+using System.Net.Mail;
 using System.Threading;
+using Newtonsoft.Json;
 using MediaDevices;
 
 class Program
 {
+    class AppConfig
+    {
+        public PathsConfig Paths { get; set; }
+        public EmailConfig Email { get; set; }
+    }
+
+    class PathsConfig
+    {
+        public string BaseDownloadPath { get; set; }
+        public string DCIMPath { get; set; }
+    }
+
+    class EmailConfig
+    {
+        public string SmtpHost { get; set; }
+        public int SmtpPort { get; set; }
+        public string SenderEmail { get; set; }
+        public string SenderPassword { get; set; }
+        public string RecipientEmail { get; set; }
+    }
+
+    static AppConfig LoadConfig(string path)
+    {
+        return JsonConvert.DeserializeObject<AppConfig>(File.ReadAllText(path));
+    }
+
     static void Main(string[] args)
     {
-        string baseDownloadPath = "E:\\Primary\\Photos\\TempiPhone\\iPhoneBackup";
+        var config = LoadConfig("appsettings.json");
+        string baseDownloadPath = config.Paths.BaseDownloadPath;
+        string dcimPath = config.Paths.DCIMPath;
         string timestamp = DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss");
         string logPath = Path.Combine(baseDownloadPath, $"sync_log_{timestamp}.txt");
+        string csvPath = Path.Combine(baseDownloadPath, $"sync_summary_{timestamp}.csv");
 
         Directory.CreateDirectory(baseDownloadPath);
 
-        // Summary counters
-        int copiedCount = 0;
-        int skippedCount = 0;
-        int failedCount = 0;
-        int deletedCount = 0;
-        int errorMovedCount = 0;
+        int copiedCount = 0, skippedCount = 0, failedCount = 0, deletedCount = 0, errorMovedCount = 0;
 
         using (StreamWriter log = new StreamWriter(logPath, append: true) { AutoFlush = true })
         {
@@ -50,7 +77,6 @@ class Program
 
                 device.Connect();
 
-                string dcimPath = "Internal Storage";
                 if (!device.DirectoryExists(dcimPath))
                 {
                     Log("DCIM folder not found on device.", ConsoleColor.Red);
@@ -84,13 +110,13 @@ class Program
 
                         try
                         {
-                            bool shouldCopy = !File.Exists(targetFile) || new FileInfo(targetFile).Length != info.Length;
+                            bool shouldCopy = !File.Exists(targetFile) || new FileInfo(targetFile).Length != (long)info.Length;
 
                             if (shouldCopy)
                             {
                                 Log($"Copying: {file} -> {targetFile}", ConsoleColor.Cyan);
-
                                 bool success = false;
+
                                 for (int attempt = 0; attempt < 3 && !success; attempt++)
                                 {
                                     try
@@ -161,9 +187,8 @@ class Program
                 }
 
                 device.Disconnect();
-                Log("Sync completed successfully.\n", ConsoleColor.Green);
 
-                // Summary Report
+                // Summary log
                 Log("========== SUMMARY ==========", ConsoleColor.White);
                 Log($"📸 Files Copied     : {copiedCount}", ConsoleColor.Green);
                 Log($"⏩ Files Skipped    : {skippedCount}", ConsoleColor.Gray);
@@ -171,11 +196,48 @@ class Program
                 Log($"🗑️ Files Deleted    : {deletedCount}", ConsoleColor.DarkGray);
                 Log($"🚫 Moved to Error   : {errorMovedCount}", ConsoleColor.Magenta);
                 Log("=============================\n", ConsoleColor.White);
+
+                File.WriteAllText(csvPath, $"Timestamp,Copied,Skipped,Failed,Deleted,MovedToError\n{timestamp},{copiedCount},{skippedCount},{failedCount},{deletedCount},{errorMovedCount}");
+
+                SendSummaryEmail(config.Email, $"iPhone Sync Report - {timestamp}",
+                    $"iPhone Backup Sync Summary:\n\n" +
+                    $"Copied    : {copiedCount}\n" +
+                    $"Skipped   : {skippedCount}\n" +
+                    $"Failed    : {failedCount}\n" +
+                    $"Deleted   : {deletedCount}\n" +
+                    $"To _Error : {errorMovedCount}\n\n" +
+                    $"Log File  : {logPath}\n" +
+                    $"CSV File  : {csvPath}");
             }
             catch (Exception ex)
             {
                 Log("Unexpected error: " + ex.Message, ConsoleColor.Red);
             }
+        }
+    }
+
+    static void SendSummaryEmail(EmailConfig emailConfig, string subject, string body)
+    {
+        try
+        {
+            var smtp = new SmtpClient(emailConfig.SmtpHost, emailConfig.SmtpPort)
+            {
+                EnableSsl = true,
+                Credentials = new NetworkCredential(emailConfig.SenderEmail, emailConfig.SenderPassword)
+            };
+
+            var mail = new MailMessage(emailConfig.SenderEmail, emailConfig.RecipientEmail, subject, body);
+            smtp.Send(mail);
+
+            Console.ForegroundColor = ConsoleColor.Blue;
+            Console.WriteLine("✅ Summary email sent.");
+            Console.ResetColor();
+        }
+        catch (Exception ex)
+        {
+            Console.ForegroundColor = ConsoleColor.Red;
+            Console.WriteLine("❌ Failed to send summary email: " + ex.Message);
+            Console.ResetColor();
         }
     }
 }
